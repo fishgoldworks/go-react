@@ -1,0 +1,27 @@
+name: Verify
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      matrix:
+        include:
+          - node: '22'
+            gate: verify
+          - node: '24'
+            gate: verify:all
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - run: npm install --global corepack@0.35.0
+      - run: corepack yarn install --immutable
+      - if: matrix.gate == 'verify:all'
+        run: corepack yarn playwright install --with-deps chromium firefox webkit
+      - run: npm run docs
+      - run: git diff --exit-code -- README.md docs/API.md
+      - run: npm run ${{ matrix.gate }}

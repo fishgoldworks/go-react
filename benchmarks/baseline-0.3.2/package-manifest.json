@@ -1,0 +1,17 @@
+{
+  "name": "@fishgold/go-react",
+  "version": "0.3.2",
+  "description": "Reusable React components, composition helpers, and element utilities.",
+  "license": "MIT",
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.mjs",
+  "dependencies": {
+    "events": "3.3.0",
+    "go-equality": "2.1.1",
+    "prop-types": "15.8.1",
+    "go-fns": "2.0.1"
+  },
+  "peerDependencies": {
+    "react": ">=18 <20"
+  }
+}
