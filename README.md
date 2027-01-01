@@ -64,6 +64,8 @@ The build includes no runtime polyfills. Provide `Promise`, `Symbol.iterator`, `
 
 ### ES modules
 
+Use named imports for the components and helpers you need.
+
 ```javascript
 import React from 'react';
 import { createFactory } from 'go-react';
@@ -72,8 +74,6 @@ const Notice = createFactory({ default: 'p', warning: 'strong' });
 const view = React.createElement(Notice, { variant: 'warning' }, 'Check this');
 // Rendering view produces <strong>Check this</strong>.
 ```
-
-Use named imports for the helpers you need. To access all 27 named values, use `import GoReact from 'go-react'`. This gives you the same object as `require('go-react')`.
 
 ### CommonJS
 
@@ -120,57 +120,82 @@ root.render(view);
 
 | ID | Task | API |
 | --- | --- | --- |
-| 1 | [Choose a component variant](#choose-a-component-variant) | [`createFactory`](docs/API.md#createfactorycomponentfactories-options) |
+| 1 | [Render a contact method](#render-a-contact-method) | [`createFactory`](docs/API.md#createfactorycomponentfactories-options) |
 | 2 | [Inject dependencies as props](#inject-dependencies-as-props) | [`createProvide`](docs/API.md#createprovideoptions) |
 | 3 | [Apply shared component defaults](#apply-shared-component-defaults) | [`createEnhancer`](docs/API.md#createenhancerconfig) |
 | 4 | [Show only matching children](#show-only-matching-children) | [`FilteredChildren`](docs/API.md#filteredchildrenprops) |
 | 5 | [Find a nested action](#find-a-nested-action) | [`findElementByProp`](docs/API.md#findelementbypropelements-propname-propvalue-options) |
-| 6 | [Forward supported DOM props](#forward-supported-dom-props) | [`pickValidDomProps`](docs/API.md#pickvaliddompropsprops-tag) |
-| 7 | [Share a ref between owners](#share-a-ref-between-owners) | [`useComposedRefs`](docs/API.md#usecomposedrefsrefs) |
-| 8 | [Combine click handlers](#combine-click-handlers) | [`composeEventHandlers`](docs/API.md#composeeventhandlersconsumerhandler-internalhandler-options) |
-| 9 | [Recover from a rendering error](#recover-from-a-rendering-error) | [`ErrorBoundary`](docs/API.md#errorboundaryprops) |
-| 10 | [Persist an editor](#persist-an-editor) | [`withPersistence`](docs/API.md#withpersistencecomponent-config) |
+| 6 | [Collect labels from child components](#collect-labels-from-child-components) | [`findElementsByType`](docs/API.md#findelementsbytypeelements-type-options), [`getElementPropValues`](docs/API.md#getelementpropvalueselements-propname) |
+| 7 | [Forward supported DOM props](#forward-supported-dom-props) | [`pickValidDomProps`](docs/API.md#pickvaliddompropsprops-tag) |
+| 8 | [Share a ref between owners](#share-a-ref-between-owners) | [`useComposedRefs`](docs/API.md#usecomposedrefsrefs) |
+| 9 | [Combine click handlers](#combine-click-handlers) | [`composeEventHandlers`](docs/API.md#composeeventhandlersconsumerhandler-internalhandler-options) |
+| 10 | [Recover from a rendering error](#recover-from-a-rendering-error) | [`ErrorBoundary`](docs/API.md#errorboundaryprops) |
+| 11 | [Persist an editor](#persist-an-editor) | [`withPersistence`](docs/API.md#withpersistencecomponent-config) |
 
-### Choose a component variant
+### Render a contact method
 
-Use a prop name that fits the component, and choose what happens when its value is unknown. Define the factory outside rendering.
+Use `channel` to turn email addresses and phone numbers into links. A missing or unknown channel falls back to plain text. Define `Contact` outside render so the component keeps its identity.
 
 ```jsx
 import React from 'react';
 import { createFactory } from 'go-react';
 
-const Message = createFactory(
-  { note: 'p', warning: 'strong' },
-  { variantProp: 'tone', defaultVariant: 'note', unknownVariant: 'default' }
+const Contact = createFactory(
+  {
+    email: ({ value }) => <a href={`mailto:${value}`}>{value}</a>,
+    phone: ({ value }) => <a href={`tel:${value}`}>{value}</a>,
+    text: ({ value }) => <span>{value}</span>
+  },
+  {
+    variantProp: 'channel',
+    defaultVariant: 'text',
+    unknownVariant: 'default'
+  }
 );
 
-const view = <Message tone="warning">Check this</Message>;
-// Renders <strong>Check this</strong>.
-// An omitted or unknown tone uses <p>. The tone prop is not forwarded to the DOM.
+const email = <Contact channel="email" value="help@example.com" />;
+const phone = <Contact channel="phone" value="+12025550123" />;
+const name = <Contact value="Reception" />;
+const chat = <Contact channel="chat" value="@support" />;
+```
+
+Each example renders the corresponding line of HTML.
+
+```html
+<a href="mailto:help@example.com">help@example.com</a>
+<a href="tel:+12025550123">+12025550123</a>
+<span>Reception</span>
+<span>@support</span>
 ```
 
 ### Inject dependencies as props
 
-Create `provide` and the wrapper once, outside render. The selected names become props, so the component can also be tested directly.
+Give a price tag the application's currency and formatter. Create `provide` and the wrapper once, outside render.
 
 ```jsx
 import React from 'react';
 import { createProvide } from 'go-react';
 
-const provide = createProvide({ dataSource: { dep1: 'Hello', dep2: 'Ada' } });
+const provide = createProvide({
+  dataSource: {
+    currency: 'NZD',
+    formatPrice: (amount, currency) => `${currency} ${amount.toFixed(2)}`
+  }
+});
 
-export function MyReactComponent({ dep1, dep2 }) {
-  return <span>{dep1}, {dep2}</span>;
+export function Price({ amount, currency, formatPrice }) {
+  return <span>{formatPrice(amount, currency)}</span>;
 }
 
-export const Provided = provide(MyReactComponent, ['dep1', 'dep2']);
-const view = <Provided />;                 // Renders <span>Hello, Ada</span>.
-const preview = <Provided dep2="Sam" />;  // Renders <span>Hello, Sam</span>.
+export const PriceTag = provide(Price, ['currency', 'formatPrice']);
+
+const price = <PriceTag amount={15} />;                   // NZD 15.00
+const preview = <PriceTag amount={15} currency="AUD" />;  // AUD 15.00
 ```
 
-A caller can override either prop with a defined value. Passing `undefined` keeps the injected value. Use `['dep1']` for one dependency or `{ as: 'services' }` to pass the entire source as `services`. The wrapper copies the dependency list when you create it.
+A caller can override either dependency. Passing `undefined` keeps the injected value. You can also test `Price` directly by passing all three props.
 
-For React Context, a registry with `resolve(key)`, or a changing store, see [createProvide](docs/API.md#createprovideoptions) and the [subscription adapter](docs/API.md#application-subscription-adapter).
+See [createProvide](docs/API.md#createprovideoptions) for other selection forms, React Context and registry lookup. For a changing store, see the [subscription adapter](docs/API.md#application-subscription-adapter).
 
 ### Apply shared component defaults
 
@@ -199,15 +224,15 @@ const view = (
 
 ### Show only matching children
 
-Combine type and prop filters to keep enabled actions. Both conditions must match.
+Keep enabled buttons, including those with no `disabled` prop. An object filter such as `{ disabled: false }` matches only an explicit `false`.
 
 ```jsx
 import React from 'react';
 import { FilteredChildren } from 'go-react';
 
 const view = (
-  <FilteredChildren filterByType="button" filterByProps={{ disabled: false }}>
-    <button disabled={false}>Save</button>
+  <FilteredChildren filterByType="button" filterByProps={({ disabled }) => !disabled}>
+    <button>Save</button>
     <button disabled>Delete</button>
     <span>Hint</span>
   </FilteredChildren>
@@ -231,6 +256,29 @@ const action = findElementByProp(children, 'data-action', 'save', { deep: true }
 // action === saveButton
 ```
 
+### Collect labels from child components
+
+Build a list of tab labels from the supplied children. Select only `Tab` elements so the hint is skipped.
+
+```jsx
+import React from 'react';
+import { findElementsByType, getElementPropValues } from 'go-react';
+
+function Tab({ children }) {
+  return <section>{children}</section>;
+}
+
+const children = [
+  <Tab key="overview" label="Overview">Overview content</Tab>,
+  <span key="hint">Additional information</span>,
+  <Tab key="settings" label="Settings">Settings content</Tab>
+];
+
+const tabs = findElementsByType(children, Tab);
+const labels = getElementPropValues(tabs, 'label');
+// labels => ['Overview', 'Settings']
+```
+
 ### Forward supported DOM props
 
 Keep internal component options off the rendered input. The filter selects prop names for the specified tag. Validate values separately.
@@ -250,45 +298,64 @@ const view = <Field {...fieldProps} />;
 
 ### Share a ref between owners
 
-A reusable control can expose the same DOM node to its caller and an internal focus handler. Keep the ref slots in a fixed order.
+Give a search field its own **Focus** button while letting the caller focus the same input through `inputRef`.
 
-```javascript
+```jsx
 import React from 'react';
 import { useComposedRefs } from 'go-react';
 
-const Field = React.forwardRef(function Field(props, forwardedRef) {
+const SearchInput = React.forwardRef(function SearchInput(props, forwardedRef) {
   const internalRef = React.useRef(null);
   const ref = useComposedRefs(internalRef, forwardedRef);
-  return React.createElement('input', { ...props, ref });
+
+  return (
+    <>
+      <input {...props} ref={ref} />
+      <button type="button" onClick={() => internalRef.current?.focus()}>
+        Focus
+      </button>
+    </>
+  );
 });
-const fieldRef = React.createRef();
-const view = React.createElement(Field, { ref: fieldRef, 'aria-label': 'Label' });
-// After mounting view, fieldRef.current is the input node.
+
+const inputRef = React.createRef();
+const view = <SearchInput ref={inputRef} aria-label="Search" />;
+// After clicking Focus, document.activeElement === inputRef.current.
 ```
 
-See [ref composition](docs/API.md#composerefsrefs) for React 18/19 cleanup and attachment-failure rules, and the [focus-control example](docs/API.md#usecomposedrefsrefs) for a complete interaction.
+Keep the number and order of refs fixed across renders. See [optional refs](docs/API.md#usecomposedrefsrefs) and [ref cleanup in React 18 and 19](docs/API.md#composerefsrefs).
 
 ### Combine click handlers
 
-Let a caller handle the event before the component's internal action. Calling `preventDefault()` cancels that internal action by default.
+Let the caller handle a click before the button toggles delivery details. Calling `event.preventDefault()` cancels the toggle by default.
 
 ```jsx
 import React from 'react';
 import { composeEventHandlers } from 'go-react';
 
-function MenuButton({ onClick }) {
+function Details({ onClick }) {
   const [open, setOpen] = React.useState(false);
+  const toggle = () => setOpen(value => !value);
+
   return (
-    <button type="button" aria-expanded={open} onClick={composeEventHandlers(onClick, () => setOpen(true))}>
-      Open menu
-    </button>
+    <>
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={composeEventHandlers(onClick, toggle)}
+      >
+        Delivery details
+      </button>
+      {open && <p>Delivery tomorrow</p>}
+    </>
   );
 }
 
-const view = <MenuButton onClick={(event) => event.preventDefault()} />;
-// Clicking this button leaves aria-expanded="false".
-// Without cancellation, clicking sets aria-expanded="true".
+const normal = <Details />;
+const cancelled = <Details onClick={event => event.preventDefault()} />;
 ```
+
+Click **Delivery details** in `normal` to show or hide “Delivery tomorrow”. In `cancelled`, the details stay hidden.
 
 ### Recover from a rendering error
 
@@ -330,6 +397,7 @@ function Editor({ text = '', onSave }) {
       <textarea
         aria-label="Note"
         defaultValue={text}
+        onChange={() => setStatus('')}
         onBlur={async (event) => {
           const saved = await onSave({ text: event.currentTarget.value });
           setStatus(saved ? 'Saved' : 'Could not save');
@@ -345,11 +413,13 @@ const SavedEditor = withPersistence(Editor, {
   load: (key) => JSON.parse(localStorage.getItem(key) ?? '{}'),
   save: (key, data) => localStorage.setItem(key, JSON.stringify(data)),
   placeholder: <p>Loading note…</p>,
-  errorFallback: ({ retry }) => <button onClick={retry}>Retry loading</button>
+  errorFallback: ({ retry }) => <button type="button" onClick={retry}>Retry loading</button>
 });
 
 const view = <SavedEditor />;
 ```
+
+Type “Buy milk”, move focus away from the editor and wait for “Saved”. Reload the page to restore the note. Editing again clears the status until the next save.
 
 Every editor needs a `storageKey`. Use a stable, nonblank string for one record or a function such as `storageKey: ({ id }) => 'note:' + id` for multiple records.
 

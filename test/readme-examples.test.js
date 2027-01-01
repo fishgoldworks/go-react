@@ -118,13 +118,20 @@ test.each([
 ])('Docs %s addition executes its actual documented snippet', (heading, expression) => {
   expect(example(heading, 0, expression)).toBe(true);
 });
-test('Docs useComposedRefs shares a DOM node for public and internal focus', () => {
-  const { view, inputRef } = example('useComposedRefs', 0, '({ view, inputRef })');
-  render(view);
-  expect(inputRef.current).toBe(screen.getByRole('textbox'));
-  fireEvent.click(screen.getByRole('button', { name: 'Focus' }));
-  expect(document.activeElement).toBe(inputRef.current);
+test('Docs useComposedRefs detaches an optional ref without replacing the input', () => {
+  const { view, unobserved, inputRef, observerRef } = example(
+    'useComposedRefs', 0, '({ view, unobserved, inputRef, observerRef })'
+  );
+  const { rerender } = render(view);
+  const input = screen.getByRole('textbox');
+  expect(inputRef.current).toBe(input);
+  expect(observerRef.current).toBe(input);
+
+  rerender(unobserved);
+  expect(observerRef.current).toBeNull();
+  expect(inputRef.current).toBe(input);
 });
+
 test.each([
   ['createInjector', 3, 'Hello, Ada'],
   ['createInjector', 4, 'A-1']
@@ -345,20 +352,30 @@ test('Docs ES module starter renders the same selected variant', () => {
   expect(screen.getByText('Check this').tagName).toBe('STRONG');
 });
 
-test('the injection example selects both props and accepts a caller override', () => {
-  const { view, preview, Provided } = example('Inject dependencies as props', 0, '({ view, preview, Provided })', {}, readme);
-  const result = render(view);
-  expect(result.container.textContent).toBe('Hello, Ada');
-  result.rerender(preview);
-  expect(result.container.textContent).toBe('Hello, Sam');
-  result.rerender(<Provided dep2={undefined} />);
-  expect(result.container.textContent).toBe('Hello, Ada');
+test('Docs common task injects a formatter and lets callers override the currency', () => {
+  const { price, preview, PriceTag } = example(
+    'Inject dependencies as props', 0, '({ price, preview, PriceTag })', {}, readme
+  );
+  const { rerender } = render(price);
+  expect(screen.getByText('NZD 15.00')).toBeInTheDocument();
+  rerender(preview);
+  expect(screen.getByText('AUD 15.00')).toBeInTheDocument();
+  rerender(<PriceTag amount={8.5} currency={undefined} />);
+  expect(screen.getByText('NZD 8.50')).toBeInTheDocument();
+  rerender(<PriceTag amount={0} formatPrice={() => 'Free'} />);
+  expect(screen.getByText('Free')).toBeInTheDocument();
 });
 
-test('Docs common task shares the mounted input with the caller', () => {
-  const { view, fieldRef } = example('Share a ref between owners', 0, '({ view, fieldRef })', {}, readme);
-  render(view);
-  expect(fieldRef.current).toBe(screen.getByRole('textbox', { name: 'Label' }));
+test('Docs common task focuses the same input that the caller receives', () => {
+  const { view, inputRef } = example('Share a ref between owners', 0, '({ view, inputRef })', {}, readme);
+  const { unmount } = render(view);
+  const input = screen.getByRole('textbox', { name: 'Search' });
+  expect(inputRef.current).toBe(input);
+  expect(input).not.toHaveFocus();
+  fireEvent.click(screen.getByRole('button', { name: 'Focus' }));
+  expect(inputRef.current).toHaveFocus();
+  unmount();
+  expect(inputRef.current).toBeNull();
 });
 
 test('Docs bundled browser starter mounts the same selected variant', () => {
@@ -375,16 +392,21 @@ test('Docs bundled browser starter mounts the same selected variant', () => {
 });
 
 test.each([
-  ['warning', 'STRONG'],
-  ['missing', 'P'],
-  [undefined, 'P']
-])('Docs common task selects tone %s with a default fallback', (tone, tag) => {
-  const Message = example('Choose a component variant', 0, 'Message', {}, readme);
-  render(<Message tone={tone}>Check this</Message>);
+  ['email', 'help@example.com', 'mailto:help@example.com', 0],
+  ['phone', '+12025550123', 'tel:+12025550123', 1],
+  ['name', 'Reception', null, 2],
+  ['chat', '@support', null, 3]
+])('Docs common task renders the %s contact as documented', (expression, value, href, index) => {
+  const heading = 'Render a contact method';
+  const { container } = render(example(heading, 0, expression, {}, readme));
+  const section = readme.split(`### ${heading}\n`)[1].split('\n### ')[0];
+  const html = section.split('```html\n')[1].split('\n```')[0].split('\n');
+  expect(container.innerHTML).toBe(html[index]);
 
-  const message = screen.getByText('Check this');
-  expect(message.tagName).toBe(tag);
-  expect(message).not.toHaveAttribute('tone');
+  const contact = screen.getByText(value);
+  if (href) expect(screen.getByRole('link', { name: value })).toHaveAttribute('href', href);
+  else expect(contact.tagName).toBe('SPAN');
+  expect(contact).not.toHaveAttribute('channel');
 });
 
 test('Docs common task combines shared defaults, caller props and forced props', () => {
@@ -397,12 +419,17 @@ test('Docs common task combines shared defaults, caller props and forced props',
 });
 
 test('Docs common task renders only matching enabled buttons', () => {
-  render(example('Show only matching children', 0, 'view', {}, readme));
+  const view = example('Show only matching children', 0, 'view', {}, readme);
+  const { rerender } = render(view);
 
   expect(screen.getAllByRole('button')).toHaveLength(1);
   expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
   expect(screen.queryByText('Delete')).not.toBeInTheDocument();
   expect(screen.queryByText('Hint')).not.toBeInTheDocument();
+
+  rerender(React.cloneElement(view, {}, <button>Send</button>, <button disabled={false}>Copy</button>));
+  expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled();
+  expect(screen.getByRole('button', { name: 'Copy' })).toBeEnabled();
 });
 
 test('Docs common task finds the original nested action', () => {
@@ -410,6 +437,16 @@ test('Docs common task finds the original nested action', () => {
 
   expect(action).toBe(saveButton);
   expect(action.props.children).toBe('Save');
+});
+
+test('Docs common task collects labels only from Tab children in their original order', () => {
+  const { children, tabs, labels } = example(
+    'Collect labels from child components', 0, '({ children, tabs, labels })', {}, readme
+  );
+  expect(tabs).toHaveLength(2);
+  expect(tabs[0]).toBe(children[0]);
+  expect(tabs[1]).toBe(children[2]);
+  expect(labels).toEqual(['Overview', 'Settings']);
 });
 
 test('Docs common task filters internal props before forwarding to the DOM', () => {
@@ -422,23 +459,30 @@ test('Docs common task filters internal props before forwarding to the DOM', () 
   expect(fieldProps.internalState).toBe(1);
 });
 
-test('Docs common task lets a caller cancel the internal click action', () => {
-  render(example('Combine click handlers', 0, 'view', {}, readme));
-  const button = screen.getByRole('button', { name: 'Open menu' });
+test('Docs common task lets the caller cancel opening the details panel', () => {
+  render(example('Combine click handlers', 0, 'cancelled', {}, readme));
+  const button = screen.getByRole('button', { name: 'Delivery details' });
   fireEvent.click(button);
-
   expect(button).toHaveAttribute('aria-expanded', 'false');
+  expect(screen.queryByText('Delivery tomorrow')).not.toBeInTheDocument();
 });
 
-test('Docs common task runs the internal click action when it is not canceled', () => {
-  const MenuButton = example('Combine click handlers', 0, 'MenuButton', {}, readme);
-  const onClick = jest.fn();
-  render(<MenuButton onClick={onClick} />);
-  const button = screen.getByRole('button', { name: 'Open menu' });
+test('Docs common task shows and hides the details when the click is not cancelled', () => {
+  const normal = example('Combine click handlers', 0, 'normal', {}, readme);
+  const { rerender } = render(normal);
+  const button = screen.getByRole('button', { name: 'Delivery details' });
+  expect(button).toHaveAttribute('aria-expanded', 'false');
+  expect(screen.queryByText('Delivery tomorrow')).not.toBeInTheDocument();
   fireEvent.click(button);
-
-  expect(onClick).toHaveBeenCalledTimes(1);
   expect(button).toHaveAttribute('aria-expanded', 'true');
+  expect(screen.getByText('Delivery tomorrow')).toBeVisible();
+
+  const onClick = jest.fn();
+  rerender(React.cloneElement(normal, { onClick }));
+  fireEvent.click(button);
+  expect(onClick).toHaveBeenCalledTimes(1);
+  expect(button).toHaveAttribute('aria-expanded', 'false');
+  expect(screen.queryByText('Delivery tomorrow')).not.toBeInTheDocument();
 });
 
 test('Docs common task recovers from a render error when the input changes', () => {
@@ -452,16 +496,22 @@ test('Docs common task recovers from a render error when the input changes', () 
   expect(screen.getByText('Ready')).toBeInTheDocument();
 });
 
-test('Docs common task loads and saves an editor using browser storage', async () => {
-  localStorage.setItem('note', JSON.stringify({ text: 'Saved note' }));
-  render(example('Persist an editor', 0, 'view', {}, readme));
+test('Docs common task clears stale save feedback and restores the last saved note', async () => {
+  const view = example('Persist an editor', 0, 'view', {}, readme);
+  const { unmount } = render(view);
   const input = await screen.findByRole('textbox', { name: 'Note' });
-  expect(input.value).toBe('Saved note');
+  expect(input).toHaveValue('');
 
-  fireEvent.change(input, { target: { value: 'Edited note' } });
+  fireEvent.change(input, { target: { value: 'Buy milk' } });
   await act(async () => fireEvent.blur(input));
-  expect(JSON.parse(localStorage.getItem('note'))).toEqual({ text: 'Edited note' });
   expect(screen.getByText('Saved')).toBeInTheDocument();
+  expect(JSON.parse(localStorage.getItem('note'))).toEqual({ text: 'Buy milk' });
+
+  fireEvent.change(input, { target: { value: 'Buy apples' } });
+  expect(screen.queryByText('Saved')).not.toBeInTheDocument();
+  unmount();
+  render(view);
+  expect(await screen.findByRole('textbox', { name: 'Note' })).toHaveValue('Buy milk');
 });
 
 test('Docs common task retries a failed editor load after storage is corrected', async () => {

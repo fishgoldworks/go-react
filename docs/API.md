@@ -195,7 +195,7 @@ const event = component.notifyEvent('change', {
 
 component.off('change', handleChange);
 component.getEventContext();   // => { editor: 'notes' }
-component.notifyEvent(event); // Reuses this exact Event object.
+component.notifyEvent(event);  // Reuses this exact Event object.
 ```
 
 Notifications use the component’s own emitter. Setting `bubbles` has no effect on the DOM. Listener/callback exceptions propagate. The underlying `EventEmitter` reserves the name `'error'`. Register an `'error'` listener before emitting it. Existing events from other browser realms are preserved. Subclasses overriding lifecycle methods must call the corresponding `super` method to retain notifications.
@@ -1293,25 +1293,24 @@ Invalid destinations or a changed slot count throw `TypeError`. Attachment and c
 
 **Examples**
 
+Pass `null` for an optional destination to keep the same number of ref slots. Rerendering from `view` to `unobserved` clears `observerRef.current` while `inputRef.current` still points to the same input.
+
 ```jsx
 import React from 'react';
 import { useComposedRefs } from 'go-react';
 
-const SearchInput = React.forwardRef(function SearchInput(props, forwardedRef) {
-  const internalRef = React.useRef(null);
-  const ref = useComposedRefs(internalRef, forwardedRef);
-  return (
-    <div>
-      <input {...props} ref={ref} />
-      <button type="button" onClick={() => internalRef.current?.focus()}>
-        Focus
-      </button>
-    </div>
-  );
-});
+function Field({ inputRef, observerRef = null }) {
+  const ref = useComposedRefs(inputRef, observerRef);
+  return <input ref={ref} aria-label="Search" />;
+}
+
 const inputRef = React.createRef();
-const view = <SearchInput ref={inputRef} aria-label="Search" />;
+const observerRef = React.createRef();
+const view = <Field inputRef={inputRef} observerRef={observerRef} />;
+const unobserved = <Field inputRef={inputRef} />;
 ```
+
+See [Share a ref between owners](../README.md#share-a-ref-between-owners) for a search field that focuses the input from inside the component.
 
 ---
 
